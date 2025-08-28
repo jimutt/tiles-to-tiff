@@ -4,10 +4,11 @@ import glob
 import shutil
 from tile_convert import bbox_to_xyz, tile_edges
 from osgeo import gdal
+import concurrent.futures
 
 temp_dir = os.path.join(os.path.dirname(__file__), 'temp')
 
-def fetch_tile(x, y, z, tile_source):
+def fetch_tile_concurrently(x, y, z, tile_source):
     url = tile_source.replace(
         "{x}", str(x)).replace(
         "{y}", str(y)).replace(
@@ -27,8 +28,7 @@ def fetch_tile(x, y, z, tile_source):
     g = urllib.request.urlopen(req)
     with open(path, 'b+w') as f:
         f.write(g.read())
-    return path
-
+    return (x, y, z, path)
 
 def merge_tiles(input_pattern, output_path):
     vrt_path = temp_dir + "/tiles.vrt"
@@ -84,16 +84,21 @@ def convert(tile_source, output_dir, bounding_box, zoom):
         return
 
     current_tile = 1
-    for x in range(x_min, x_max + 1):
-        for y in range(y_min, y_max + 1):
-            try:
-                png_path = fetch_tile(x, y, zoom, tile_source)
-                print(f"Fetching tile {current_tile}/{total_tiles} ({x},{y})...", end='\r')
-                georeference_raster_tile(x, y, zoom, png_path, tms)
-            except OSError:
-                print(f"Error, failed to get {x},{y}")
-                pass
-            current_tile += 1
+    with concurrent.futures.ThreadPoolExecutor() as executor:
+        futures = []
+        for x in range(x_min, x_max + 1):
+            for y in range(y_min, y_max + 1):
+                futures.append(executor.submit(fetch_tile_concurrently, x, y, zoom, tile_source))
+
+        for future in concurrent.futures.as_completed(futures):
+                try:
+                    x, y, zoom, png_path = future.result()
+                    print(f"Fetching tile {current_tile}/{total_tiles} ({x},{y})...", end='\r')
+                    georeference_raster_tile(x, y, zoom, png_path, tms)
+                except Exception as e:
+                    print(f"Error, failed to get {x},{y}: {e}")
+                    pass
+                current_tile += 1
 
     print("Resolving and georeferencing of raster tiles complete")
 
