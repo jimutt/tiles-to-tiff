@@ -73,17 +73,27 @@ def convert(tile_source, output_dir, bounding_box, zoom):
     x_min, x_max, y_min, y_max = bbox_to_xyz(
         lon_min, lon_max, lat_min, lat_max, zoom, tms)
 
-    print(f"Fetching & georeferencing {(x_max - x_min + 1) * (y_max - y_min + 1)} tiles")
 
+    total_tiles = (x_max - x_min + 1) * (y_max - y_min + 1)
+    print(f"Fetching & georeferencing {total_tiles} tiles")
+
+    # User confirmation
+    user_input = input("Do you want to proceed? (yes/no): ")
+    if user_input.lower() != 'yes':
+        print("Operation cancelled by the user.")
+        return
+
+    current_tile = 1
     for x in range(x_min, x_max + 1):
         for y in range(y_min, y_max + 1):
             try:
                 png_path = fetch_tile(x, y, zoom, tile_source)
-                print(f"{x},{y} fetched")
+                print(f"Fetching tile {current_tile}/{total_tiles} ({x},{y})...", end='\r')
                 georeference_raster_tile(x, y, zoom, png_path, tms)
             except OSError:
                 print(f"Error, failed to get {x},{y}")
                 pass
+            current_tile += 1
 
     print("Resolving and georeferencing of raster tiles complete")
 
